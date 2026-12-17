@@ -1,0 +1,14 @@
+services:
+  shanti:
+    build: .
+    ports:
+      - "4000:4000"
+    environment:
+      # Set this in a .env file next to docker-compose.yml: JWT_SECRET=$(openssl rand -hex 32)
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    volumes:
+      - shanti-data:/data
+    restart: unless-stopped
+
+volumes:
+  shanti-data:

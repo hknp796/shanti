@@ -1,0 +1,22 @@
+{
+  "name": "shanti",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Shānti: a full-stack web app for a mindful feed of the Gītā, Upaniṣads and mantras.",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev": "concurrently -n api,web -c yellow,magenta \"npm run dev -w @shanti/server\" \"npm run dev -w @shanti/web\"",
+    "build": "npm run build -w @shanti/web && npm run build -w @shanti/server",
+    "start": "npm run start -w @shanti/server",
+    "test": "npm run test -w @shanti/server",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w @shanti/server",
+    "db:seed": "npm run db:seed -w @shanti/server",
+    "db:generate": "npm run db:generate -w @shanti/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": { "node": ">=20" }
+}

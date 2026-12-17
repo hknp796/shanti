@@ -1,0 +1,9 @@
+{
+  "name": "Shānti — Gītā & mantras",
+  "short_name": "Shānti",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fff7ec",
+  "theme_color": "#8a1a2b",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
