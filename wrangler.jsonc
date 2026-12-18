@@ -1,0 +1,11 @@
+// Cloudflare deploy: the web app is static files only (no Worker code). Cloudflare's build runs
+// `npm run build`, then `npx wrangler deploy`, which uploads apps/web/dist.
+// "name" must match the Worker's name in the Cloudflare dashboard.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shanti",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./apps/web/dist"
+  }
+}
