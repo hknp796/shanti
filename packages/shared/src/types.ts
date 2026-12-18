@@ -91,7 +91,7 @@ export interface Meta {
   plus: { priceInr: number; trialDays: number; features: string[] };
 }
 
-/** GET /api/feed */
+/** api.feed(): get_feed() in supabase/migrations */
 export interface FeedResponse {
   filter: string;
   verses: Verse[];

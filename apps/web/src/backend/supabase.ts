@@ -2,15 +2,14 @@ import { createClient, type AuthError, type PostgrestError, type SupabaseClient 
 import type { FeedResponse, JourneyWithProgress, Meta, Profile, Reflection, SandhyaSlot, Summary, User, Verse } from '@shanti/shared';
 import type { Database } from './database.types';
 import { ApiError } from './errors';
-import type { expressApi } from './express';
 
-// The parts of the API already moved to Supabase (see AGENTS.md, "Backend: Supabase only"). Each function
-// keeps the signature of its Express twin, so components don't change. Business rules (Plus status, what a
-// user may write) live in the database: supabase/migrations.
+// The app's backend: Supabase, through supabase-js. Business rules (feed order, streaks, Plus, what a user may
+// write) live in the database (supabase/migrations) and the billing Edge Function; this file only maps the app's
+// calls onto them. The function names are the app's API: keep them stable (a mobile app will reuse this client).
 
 let client: SupabaseClient<Database> | null = null;
 
-/** The Supabase client, created on first use so the Express build needs no Supabase settings. */
+/** The Supabase client, created on first use (tests import this module before configuring anything). */
 export function supabase(): SupabaseClient<Database> {
   if (!client) {
     const url = import.meta.env.VITE_SUPABASE_URL;
@@ -129,8 +128,6 @@ async function saveProfile(p: Partial<Profile>): Promise<void> {
 /** Supabase may be set to require confirming the email first; then the account isn't ready yet. */
 const confirmEmail = (email: string) => new ApiError(202, `We sent a link to ${email}. Open it to finish creating your account.`);
 
-type Api = typeof expressApi;
-
 export const supabaseApi = {
   me: async () => {
     const id = await sessionUserId();
@@ -246,4 +243,4 @@ export const supabaseApi = {
     if (error) throw dbError(error);
     await supabase().auth.signOut({ scope: 'local' });
   },
-} satisfies Partial<Api>;
+};

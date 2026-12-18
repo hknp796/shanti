@@ -7,6 +7,7 @@ dist/
 .env
 .env.*
 !.env.example
+!apps/web/.env.development
 coverage/
 .DS_Store
 data/

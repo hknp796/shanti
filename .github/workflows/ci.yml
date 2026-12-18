@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  test:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,10 +16,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
       - run: npm run build
 
-  database:
+  # The tests: pgTAP in the database, then the web app's Supabase client against a local stack.
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

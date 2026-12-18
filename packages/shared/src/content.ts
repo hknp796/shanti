@@ -65,7 +65,7 @@ const CURATED_VERSES: Verse[] = RAW_VERSES.map((v) => ({
 }));
 const curatedIds = new Set(CURATED_VERSES.map((v) => v.id));
 /**
- * Hand-written verses first, then the full Gītā imported by apps/server/scripts/import-gita.ts.
+ * Hand-written verses first, then the full Gītā imported by scripts/import-gita.ts.
  * Where both have the same id (e.g. g2_47), the hand-written verse wins.
  */
 export const VERSES: Verse[] = [...CURATED_VERSES, ...GITA_IMPORTED.filter((v) => !curatedIds.has(v.id))];

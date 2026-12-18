@@ -1,0 +1,64 @@
+name: Database backup
+
+# Nightly dump of the production Supabase database (the free plan keeps no backups): roles, schema and data,
+# including Auth users, encrypted and kept as a workflow artifact for 30 days.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions); without them the job does nothing:
+#   SUPABASE_DB_URL     Supabase → Connect → Session pooler connection string, with the password filled in
+#   BACKUP_PASSPHRASE   a long random passphrase. Keep a copy outside GitHub: restoring needs it.
+# How to restore: README → "Backups".
+
+on:
+  schedule:
+    - cron: '30 21 * * *'          # 03:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - id: check
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -n "$SUPABASE_DB_URL" ] && [ -n "$BACKUP_PASSPHRASE" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Backups are off: set the SUPABASE_DB_URL and BACKUP_PASSPHRASE secrets."
+          fi
+      - if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.check.outputs.enabled == 'true'
+        run: npm ci
+      # The Supabase CLI runs pg_dump in Docker at the server's Postgres version.
+      - if: steps.check.outputs.enabled == 'true'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          mkdir backup
+          npx supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/roles.sql --role-only
+          npx supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/schema.sql
+          npx supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/data.sql --use-copy --data-only
+      - if: steps.check.outputs.enabled == 'true'
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          tar -czf - -C backup . | gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+            --passphrase-file <(printf '%s' "$BACKUP_PASSPHRASE") -o "shanti-$(date -u +%F).tar.gz.gpg"
+          rm -rf backup
+      - if: steps.check.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: shanti-db-${{ github.run_id }}
+          path: shanti-*.tar.gz.gpg
+          retention-days: 30
+          if-no-files-found: error
