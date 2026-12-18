@@ -3,7 +3,7 @@
 -- is rolled back.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(34);
 
 -- Two users. The auth.users trigger creates their profiles and entitlements.
 insert into auth.users (id, email, aud, role) values
@@ -14,6 +14,16 @@ select is((select count(*)::int from public.profiles where id in ('11111111-1111
   2, 'signing up creates a profile');
 select is((select plan from public.entitlements where user_id = '11111111-1111-1111-1111-111111111111'),
   'free', 'signing up creates a free entitlement');
+
+-- Every function the API exposes is granted on purpose. Adding one means adding it here too.
+select is_empty($$
+  select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
+$$, 'signed-out visitors can call no functions');
+select results_eq($$
+  select p.proname::text collate "default" from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') order by 1
+$$, $$ values ('delete_account'), ('get_me') $$, 'signed-in users can call exactly the functions meant for them');
 
 -- ---- Signed out (anon) ----------------------------------------------------------------------------
 set local role anon;

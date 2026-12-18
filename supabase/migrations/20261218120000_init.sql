@@ -13,7 +13,10 @@
 -- Fail closed for everything created from here on.
 alter default privileges for role postgres in schema public revoke all on tables from anon, authenticated;
 alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated;
-alter default privileges for role postgres in schema public revoke execute on functions from public, anon, authenticated;
+-- Functions: PostgreSQL grants EXECUTE to PUBLIC on every new function, and a per-schema default cannot take that
+-- away; only a global default can. So functions anywhere start callable by nobody, and each gets an explicit grant.
+alter default privileges for role postgres revoke execute on functions from public;
+alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated;
 
 -- Internal helpers live outside the API-exposed public schema.
 create schema if not exists private;
@@ -84,6 +87,9 @@ create table public.journeys (
 
 -- One row per Supabase Auth user (anonymous "guest" users included), created by a trigger on auth.users.
 -- Email, password and guest status live in auth.users; this table holds the app's settings.
+-- Used by a check constraint on profiles, so the roles that update profiles need to be able to call it.
+grant execute on function private.is_valid_timezone(text) to authenticated;
+
 create table public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   name text not null default '' check (char_length(name) <= 40),

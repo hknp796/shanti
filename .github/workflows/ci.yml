@@ -30,6 +30,8 @@ jobs:
       - run: npm ci
       # The committed seed must match packages/shared (run `npm run content:sql` after content changes).
       - run: npm run content:sql && git diff --exit-code supabase/seed.sql
-      # Postgres only: applies supabase/migrations and seed.sql, then runs the pgTAP tests.
-      - run: npx supabase db start
-      - run: npx supabase test db
+      # Postgres, Auth and the REST API (the rest of the stack is not needed): applies supabase/migrations
+      # and seed.sql.
+      - run: npx supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      # pgTAP tests of the access rules, then the web app's Supabase client against the running stack.
+      - run: npm run supabase:test
