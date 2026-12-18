@@ -55,14 +55,14 @@ isOneToOne: false
                   ]
                 },"entitlements": {
                   Row: {
-                    "plan": string,"plus_until": string | null,"trial_used_at": string | null,"user_id": string
+                    "plan": string,"plus_until": string | null,"razorpay_subscription_id": string | null,"subscription_status": string | null,"trial_used_at": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "plan"?: string,"plus_until"?: string | null,"trial_used_at"?: string | null,"user_id": string
+                    "plan"?: string,"plus_until"?: string | null,"razorpay_subscription_id"?: string | null,"subscription_status"?: string | null,"trial_used_at"?: string | null,"user_id": string
                   }
                   Update: {
-                    "plan"?: string,"plus_until"?: string | null,"trial_used_at"?: string | null,"user_id"?: string
+                    "plan"?: string,"plus_until"?: string | null,"razorpay_subscription_id"?: string | null,"subscription_status"?: string | null,"trial_used_at"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -294,11 +294,23 @@ isOneToOne: false
             "add_japa":
 { Args: { "repetitions": number }; Returns: Json
                            },
+"advance_journey":
+{ Args: { "journey": string }; Returns: Json
+                           },
+"apply_razorpay_event":
+{ Args: { "body": Json,"event_id": string }; Returns: string
+                           },
+"cancel_plus":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "delete_account":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
 "get_feed":
 { Args: { "filter_id"?: string,"page_cursor"?: string,"page_size"?: number }; Returns: Json
+                           },
+"get_journeys":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "get_me":
 { Args: Record<PropertyKey, never>; Returns: Json
@@ -315,6 +327,9 @@ isOneToOne: false
 "get_verse":
 { Args: { "verse": string }; Returns: Json
                            },
+"link_subscription":
+{ Args: { "subscription_id": string,"uid": string }; Returns: undefined
+                           },
 "record_view":
 { Args: { "verse": string }; Returns: Json
                            },
@@ -323,6 +338,9 @@ isOneToOne: false
                            },
 "set_sandhya":
 { Args: { "done": boolean,"slot_id": string }; Returns: Json
+                           },
+"start_trial":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            }
           }
           Enums: {

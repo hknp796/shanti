@@ -467,6 +467,13 @@
     // },
   },
 
+  "functions": {
+    // Razorpay calls the webhook without a Supabase JWT; subscribe and cancel check the user's token themselves.
+    "billing": {
+      "verify_jwt": false
+    }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,

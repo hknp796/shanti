@@ -108,6 +108,12 @@ echo "JWT_SECRET=$(openssl rand -hex 32)" > .env
 docker compose up -d --build     # http://localhost:4000, data in the shanti-pg volume
 ```
 
+**Payments (Supabase backend):** the `billing` Edge Function takes Razorpay webhooks and creates and cancels subscriptions.
+
+1. In Razorpay (test mode first), create a yearly ₹499 plan, and a webhook to `https://<project>.supabase.co/functions/v1/billing/webhook` with a secret, for the `subscription.*` events.
+2. Fill in `supabase/functions/.env` from [`supabase/functions/.env.example`](supabase/functions/.env.example), then `npx supabase secrets set --env-file supabase/functions/.env` and `npx supabase functions deploy billing`.
+3. The web app has no checkout screen yet: `POST /functions/v1/billing/subscribe` returns the `subscriptionId` and `keyId` that Razorpay Checkout needs.
+
 If you'd rather host the web app on a CDN (Vercel, Netlify, Cloudflare Pages), build `apps/web` with `VITE_API_URL=https://api.your-domain` and set `CORS_ORIGIN` on the API to the web origin.
 
 ## API reference
@@ -152,7 +158,7 @@ The English renderings are plain translations written for this app; the Sanskrit
 
 ## What's next
 
-- **Payments:** take the ₹499/year Plus subscription with Razorpay Subscriptions (UPI autopay suits India) or Stripe. Add a webhook route that sets `plan` and `plus_until`; the gating already reads those fields.
+- **Payments:** the Razorpay side is built on the Supabase backend (subscriptions, webhooks, entitlement). What's left is the checkout screen in the web app (Razorpay Checkout with the id from `billing/subscribe`), and a test of the whole flow in Razorpay test mode.
 - **Content:** all 700 Gītā verses with word-by-word glosses and commentary for Plus; days for the Sahasranāma and Upaniṣad-stories journeys.
 - **Audio:** recorded chanting by real reciters, cached for offline use, instead of browser speech.
 - **Sandhyā times:** exact sunrise and sunset from the user's location, plus optional web push reminders.

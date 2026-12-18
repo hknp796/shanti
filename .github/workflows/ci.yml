@@ -30,8 +30,10 @@ jobs:
       - run: npm ci
       # The committed seed must match packages/shared (run `npm run content:sql` after content changes).
       - run: npm run content:sql && git diff --exit-code supabase/seed.sql
-      # Postgres, Auth and the REST API (the rest of the stack is not needed): applies supabase/migrations
-      # and seed.sql.
-      - run: npx supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      # Test-only secrets for the billing Edge Function (the webhook tests sign events with this secret).
+      - run: printf 'RAZORPAY_KEY_ID=rzp_test_ci\nRAZORPAY_KEY_SECRET=ci\nRAZORPAY_PLAN_ID=plan_ci\nRAZORPAY_WEBHOOK_SECRET=whsec_ci\n' > supabase/functions/.env
+      # Postgres, Auth, the REST API and Edge Functions (the rest of the stack is not needed): applies
+      # supabase/migrations and seed.sql.
+      - run: npx supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,logflare,vector,supavisor
       # pgTAP tests of the access rules, then the web app's Supabase client against the running stack.
       - run: npm run supabase:test

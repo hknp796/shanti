@@ -1,5 +1,5 @@
 import { createClient, type AuthError, type PostgrestError, type SupabaseClient } from '@supabase/supabase-js';
-import type { FeedResponse, Meta, Profile, Reflection, SandhyaSlot, Summary, User, Verse } from '@shanti/shared';
+import type { FeedResponse, JourneyWithProgress, Meta, Profile, Reflection, SandhyaSlot, Summary, User, Verse } from '@shanti/shared';
 import type { Database } from './database.types';
 import { ApiError } from './errors';
 import type { expressApi } from './express';
@@ -44,10 +44,12 @@ function authError(e: AuthError): ApiError {
 }
 
 /**
- * Database errors. The SQL functions raise 22023 (bad input) and P0002 (not found) with a message meant for
- * people; a broken check or unknown reference is bad input; a missing grant is "not allowed".
+ * Database errors. The SQL functions raise 22023 (bad input), P0002 (not found) and PTxxx (HTTP status xxx:
+ * PT402 needs Plus, PT409 conflict…) with a message meant for people; a broken check or unknown reference is
+ * bad input; a missing grant is "not allowed".
  */
 function dbError(e: PostgrestError): ApiError {
+  if (/^PT\d{3}$/.test(e.code)) return new ApiError(Number(e.code.slice(2)), e.message);
   if (e.code === '22023') return new ApiError(400, e.message);
   if (e.code === 'P0002') return new ApiError(404, e.message);
   if (e.code === '23514' || e.code === '23503' || e.code === '22P02') return new ApiError(400, 'That value is not allowed');
@@ -65,6 +67,15 @@ async function rpc<T>(fn: keyof Functions, args?: Record<string, unknown>): Prom
   const { data, error } = await supabase().rpc(fn, args as never);
   if (error) throw dbError(error);
   return data as T;
+}
+
+/** Calls the billing Edge Function (supabase/functions/billing). */
+async function billing<T>(route: 'subscribe' | 'cancel'): Promise<T> {
+  const { data, error } = await supabase().functions.invoke(`billing/${route}`, { method: 'POST' });
+  if (!error) return data as T;
+  const res = (error as { context?: Response }).context;
+  const body = res ? await res.json().catch(() => null) : null;
+  throw new ApiError(res?.status ?? 500, body?.error ?? 'Billing is not available right now');
 }
 
 const toReflection = (r: { id: string; verse_id: string | null; text: string; created_at: string }): Reflection =>
@@ -214,6 +225,19 @@ export const supabaseApi = {
     const { data, error } = await supabase().from('reflections').delete().eq('id', id).select('id');
     if (error && error.code !== '22P02') throw dbError(error);
     if (!data?.length) throw new ApiError(404, 'Reflection not found');
+  },
+
+  journeys: () => rpc<{ journeys: JourneyWithProgress[] }>('get_journeys'),
+  advanceJourney: (id: string) =>
+    rpc<{ journeyId: string; daysDone: number; total: number; complete: boolean }>('advance_journey', { journey: id }),
+
+  startTrial: () => rpc<{ user: User }>('start_trial'),
+  /** Ends the trial; a paid subscription is cancelled at Razorpay by the billing Edge Function instead. */
+  cancelPlus: async () => {
+    const { data, error } = await supabase().rpc('cancel_plus');
+    if (!error) return data as unknown as { user: User };
+    if (error.hint !== 'subscription') throw dbError(error);
+    return billing<{ user: User }>('cancel');
   },
 
   /** Deletes the user and all their data (for a guest: start again). */
