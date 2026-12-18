@@ -27,14 +27,14 @@ isOneToOne: false
                   ]
                 },"categories": {
                   Row: {
-                    "id": string,"label": string,"mark": string,"sort_order": number
+                    "feed_label": string,"id": string,"label": string,"mark": string,"sort_order": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "id": string,"label": string,"mark": string,"sort_order"?: number
+                    "feed_label"?: string,"id": string,"label": string,"mark": string,"sort_order"?: number
                   }
                   Update: {
-                    "id"?: string,"label"?: string,"mark"?: string,"sort_order"?: number
+                    "feed_label"?: string,"id"?: string,"label"?: string,"mark"?: string,"sort_order"?: number
                   }
                   Relationships: [
                     
@@ -72,6 +72,20 @@ isOneToOne: true
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
+                  ]
+                },"goals": {
+                  Row: {
+                    "description": string,"label": string,"per_day": number,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "description": string,"label": string,"per_day": number,"sort_order"?: number
+                  }
+                  Update: {
+                    "description"?: string,"label"?: string,"per_day"?: number,"sort_order"?: number
+                  }
+                  Relationships: [
+                    
                   ]
                 },"journey_progress": {
                   Row: {
@@ -277,11 +291,38 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "delete_account":
+            "add_japa":
+{ Args: { "repetitions": number }; Returns: Json
+                           },
+"delete_account":
 { Args: Record<PropertyKey, never>; Returns: undefined
+                           },
+"get_feed":
+{ Args: { "filter_id"?: string,"page_cursor"?: string,"page_size"?: number }; Returns: Json
                            },
 "get_me":
 { Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"get_meta":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"get_saved":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"get_summary":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"get_verse":
+{ Args: { "verse": string }; Returns: Json
+                           },
+"record_view":
+{ Args: { "verse": string }; Returns: Json
+                           },
+"search_verses":
+{ Args: { "query"?: string }; Returns: Json
+                           },
+"set_sandhya":
+{ Args: { "done": boolean,"slot_id": string }; Returns: Json
                            }
           }
           Enums: {

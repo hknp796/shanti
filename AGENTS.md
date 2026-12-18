@@ -72,8 +72,11 @@ The database is Postgres: Supabase in production, PGlite (Postgres compiled to W
 - New schema change: add a migration in `supabase/migrations/` (`npx supabase migration new <name>`). Never edit one that has been applied to production.
 - Access is explicit. Default privileges give anon/authenticated nothing on new tables and functions in `public`, so every table needs RLS enabled, policies using `(select auth.uid())`, and `grant`s for exactly the columns clients may write. Internal helpers go in the `private` schema, which the API does not expose.
 - Add a test in `supabase/tests/database/` for every access rule: both what a role can do and what it must not. Every function callable by `anon` or `authenticated` must be added to the allowlist test in `access.test.sql`.
+- SQL functions return JSON in the shapes of the `@shanti/shared` types (`private.verse_json` for verses), so the client passes them through. They raise `22023` for bad input and `P0002` for "not found", with a message meant for people; the client turns those into 400 and 404. They are `security definer` with `set search_path = ''`, so every query in them must filter by `auth.uid()` (`private.require_user()` raises if signed out).
+- "Today" (streaks, daily counts, sandhyā) is the user's local day from `profiles.timezone` (`private.today(uid)`). The client keeps that timezone in step with the device on every `me()` and profile save.
+- The feed (`get_feed`) shuffles with `md5(seed || id)`, seeded by user and local day, and its cursor carries the scroll's start time; views stamped later don't reorder it. Views use the database clock (`now()`), so they compare reliably.
 - Auth: guests are anonymous Supabase users (`is_anonymous`). Registering as a guest calls `updateUser` so the id and data stay. Read the signed-in user with `rpc('get_me')`, which returns the shared `User` shape; plan is computed there, never on the client. Production Supabase has "Confirm email" on by default: registering then returns no session and the client shows "We sent a link…" (ApiError 202). Keep `enable_anonymous_sign_ins` on in the hosted project too.
-- Content reaches the database through `supabase/seed.sql`, generated from `packages/shared` by `npm run content:sql`. Regenerate and commit it after changing content. It must be applied before the first sign-up (profiles default to mood `cinta` and deity `shiva`).
+- Content reaches the database through `supabase/seed.sql`, generated from `packages/shared` by `npm run content:sql`. Regenerate and commit it after changing content. It must be applied before the first sign-up (profiles default to mood `cinta` and deity `shiva`). It includes goals and each category's feed chip label (`FILTERS` must be "foryou" then every category in order; the script checks). The Plus price, trial length and features are in `private.plus_offer()` in the migrations.
 
 **Content**
 - Verses and journeys live in `packages/shared/src/content.ts` and are upserted into the DB on every start (`seed.ts`). To add or change content, edit that file and restart. Don't write content migrations.
@@ -101,7 +104,7 @@ The plan is a React Native / Expo app in `apps/mobile` that reuses `@shanti/shar
 - **Backend: Supabase only (decided 2026-12-18; replaces the earlier "keep the Express server" decision).** Clients talk to Supabase directly; `apps/server` is being retired in phases:
   1. Schema, access rules and content in `supabase/` (done).
   2. Login with Supabase Auth; guests are anonymous users, upgraded by linking an email (done; Google/Apple later).
-  3. Feed, views, streaks, japa and summary as Postgres functions.
+  3. Feed, views, streaks, japa and summary as Postgres functions (done, with meta, search, saved verses and reflections).
   4. Journeys, Plus and the trial as Postgres functions; payment webhooks in one Edge Function.
   5. Delete `apps/server`, host the web app as a static site, update the docs.
   Until phase 5 the Express server still serves the web app; don't add features to it. Phases 2–4 move one `api` function at a time into `src/backend/supabase.ts`, with tests in `apps/web/test`. A user who signs in through Supabase does not exist in the Express database, so switch `VITE_BACKEND` to `supabase` for real users only after phase 4.

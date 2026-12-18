@@ -87,7 +87,7 @@ Open http://localhost:5173. With no `DATABASE_URL`, a local Postgres (PGlite) is
 
 See [`.env.example`](.env.example). In production `JWT_SECRET` (32+ characters) and `DATABASE_URL` (a `postgres://` URL) are required.
 
-The web app reads [`apps/web/.env.example`](apps/web/.env.example) (copy it to `apps/web/.env.local`). `VITE_BACKEND=supabase` sends sign-in and profile changes to Supabase (set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from `npx supabase status`); everything else still uses the Express API while the move is in progress.
+The web app reads [`apps/web/.env.example`](apps/web/.env.example) (copy it to `apps/web/.env.local`). `VITE_BACKEND=supabase` sends sign-in, the feed, search and daily practice to Supabase (set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from `npx supabase status`); journeys and Plus still use the Express API while the move is in progress.
 
 ## Deploying
 

@@ -16,14 +16,15 @@ select is((select plan from public.entitlements where user_id = '11111111-1111-1
   'free', 'signing up creates a free entitlement');
 
 -- Every function the API exposes is granted on purpose. Adding one means adding it here too.
-select is_empty($$
-  select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
-$$, 'signed-out visitors can call no functions');
+select results_eq($$
+  select p.proname::text collate "default" from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute') order by 1
+$$, $$ values ('get_feed'), ('get_meta'), ('get_verse'), ('search_verses') $$, 'signed-out visitors can call only the content functions');
 select results_eq($$
   select p.proname::text collate "default" from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') order by 1
-$$, $$ values ('delete_account'), ('get_me') $$, 'signed-in users can call exactly the functions meant for them');
+$$, $$ values ('add_japa'), ('delete_account'), ('get_feed'), ('get_me'), ('get_meta'), ('get_saved'), ('get_summary'),
+  ('get_verse'), ('record_view'), ('search_verses'), ('set_sandhya') $$, 'signed-in users can call exactly the functions meant for them');
 
 -- ---- Signed out (anon) ----------------------------------------------------------------------------
 set local role anon;

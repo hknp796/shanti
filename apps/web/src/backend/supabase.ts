@@ -1,5 +1,5 @@
 import { createClient, type AuthError, type PostgrestError, type SupabaseClient } from '@supabase/supabase-js';
-import type { Profile, User } from '@shanti/shared';
+import type { FeedResponse, Meta, Profile, Reflection, SandhyaSlot, Summary, User, Verse } from '@shanti/shared';
 import type { Database } from './database.types';
 import { ApiError } from './errors';
 import type { expressApi } from './express';
@@ -43,12 +43,32 @@ function authError(e: AuthError): ApiError {
   }
 }
 
-/** Database errors: a broken check or unknown reference is bad input; a missing grant is "not allowed". */
+/**
+ * Database errors. The SQL functions raise 22023 (bad input) and P0002 (not found) with a message meant for
+ * people; a broken check or unknown reference is bad input; a missing grant is "not allowed".
+ */
 function dbError(e: PostgrestError): ApiError {
+  if (e.code === '22023') return new ApiError(400, e.message);
+  if (e.code === 'P0002') return new ApiError(404, e.message);
   if (e.code === '23514' || e.code === '23503' || e.code === '22P02') return new ApiError(400, 'That value is not allowed');
   if (e.code === '42501') return new ApiError(403, 'Not allowed');
   return new ApiError(500, e.message);
 }
+
+type Functions = Database['public']['Functions'];
+
+/**
+ * Calls a SQL function in supabase/migrations. They return JSON already in the app's shapes
+ * (@shanti/shared types), so `T` names the shape; the database is where that shape is defined.
+ */
+async function rpc<T>(fn: keyof Functions, args?: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase().rpc(fn, args as never);
+  if (error) throw dbError(error);
+  return data as T;
+}
+
+const toReflection = (r: { id: string; verse_id: string | null; text: string; created_at: string }): Reflection =>
+  ({ id: r.id, verseId: r.verse_id, text: r.text, createdAt: r.created_at });
 
 async function sessionUserId(): Promise<string | null> {
   const { data } = await supabase().auth.getSession();
@@ -101,7 +121,13 @@ const confirmEmail = (email: string) => new ApiError(202, `We sent a link to ${e
 type Api = typeof expressApi;
 
 export const supabaseApi = {
-  me: async () => ({ user: await currentUser() }),
+  me: async () => {
+    const id = await sessionUserId();
+    // "Today" for streaks is the user's local day, from the timezone on their profile: keep it in step with this
+    // device (someone who travels). Best effort: the app works with the old timezone too.
+    if (id) await supabase().from('profiles').update({ timezone: tz }).eq('id', id).neq('timezone', tz).then(() => {}, () => {});
+    return { user: await currentUser() };
+  },
 
   /** A guest is a Supabase anonymous user: no email, but their own rows, kept if they create an account later. */
   guest: async () => {
@@ -142,6 +168,52 @@ export const supabaseApi = {
   updateProfile: async (p: Partial<Profile>) => {
     await saveProfile(p);
     return { user: await requireUser() };
+  },
+
+  meta: () => rpc<Meta>('get_meta'),
+  /** One page of the feed. Pass the previous page's `nextCursor` to continue. */
+  feed: (filter: string, limit: number, cursor?: string | null) =>
+    rpc<FeedResponse>('get_feed', { filter_id: filter, page_size: limit, ...(cursor ? { page_cursor: cursor } : {}) }),
+  search: (q: string) => rpc<{ verses: Verse[] }>('search_verses', { query: q }),
+  verse: (id: string) => rpc<{ verse: Verse }>('get_verse', { verse: id }),
+
+  summary: () => rpc<Summary>('get_summary'),
+  view: (verseId: string) => rpc<{ new: boolean }>('record_view', { verse: verseId }),
+  japa: (count: number) => rpc<{ total: number; malas: number; current: number }>('add_japa', { repetitions: count }),
+  sandhya: (slot: SandhyaSlot, done: boolean) => rpc<{ slot: SandhyaSlot; done: boolean }>('set_sandhya', { slot_id: slot, done }),
+
+  saved: () => rpc<{ verses: Verse[] }>('get_saved'),
+  /** Saving is a direct insert (allowed by the row level security policies); saving twice is fine. */
+  save: async (id: string) => {
+    const { error } = await supabase().from('saved_verses').insert({ verse_id: id });
+    if (error?.code === '23503') throw new ApiError(404, 'Verse not found');
+    if (error && error.code !== '23505') throw dbError(error);
+  },
+  unsave: async (id: string) => {
+    const { error } = await supabase().from('saved_verses').delete().eq('verse_id', id);
+    if (error) throw dbError(error);
+  },
+
+  reflections: async () => {
+    const { data, error } = await supabase().from('reflections').select('id, verse_id, text, created_at')
+      .order('created_at', { ascending: false });
+    if (error) throw dbError(error);
+    return { reflections: data.map(toReflection) };
+  },
+  /** A direct insert; a trigger counts it as today's practice. */
+  addReflection: async (text: string, verseId: string | null) => {
+    text = text.trim();
+    if (!text) throw new ApiError(400, 'Write something first');
+    const { data, error } = await supabase().from('reflections').insert({ text, verse_id: verseId })
+      .select('id, verse_id, text, created_at').single();
+    if (error?.code === '23503') throw new ApiError(404, 'Verse not found');
+    if (error) throw dbError(error);
+    return { reflection: toReflection(data) };
+  },
+  deleteReflection: async (id: string) => {
+    const { data, error } = await supabase().from('reflections').delete().eq('id', id).select('id');
+    if (error && error.code !== '22P02') throw dbError(error);
+    if (!data?.length) throw new ApiError(404, 'Reflection not found');
   },
 
   /** Deletes the user and all their data (for a guest: start again). */

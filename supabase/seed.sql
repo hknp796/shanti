@@ -4,14 +4,20 @@
 
 begin;
 
-insert into public.categories (id, label, mark, sort_order) values
-  ('gita', 'Bhagavad Gītā', 'ॐ', 0),
-  ('upa', 'Upaniṣad', 'ॐ', 1),
-  ('mantra', 'Mantra', 'ॐ', 2),
-  ('stotra', 'Stotra', 'श्री', 3),
-  ('name', 'Divine names', 'श्री', 4),
-  ('subh', 'Subhāṣita', '॥', 5)
-on conflict (id) do update set label = excluded.label, mark = excluded.mark, sort_order = excluded.sort_order;
+insert into public.categories (id, label, mark, feed_label, sort_order) values
+  ('gita', 'Bhagavad Gītā', 'ॐ', 'Gītā', 0),
+  ('upa', 'Upaniṣad', 'ॐ', 'Upaniṣad', 1),
+  ('mantra', 'Mantra', 'ॐ', 'Mantras', 2),
+  ('stotra', 'Stotra', 'श्री', 'Stotras', 3),
+  ('name', 'Divine names', 'श्री', 'Names', 4),
+  ('subh', 'Subhāṣita', '॥', 'Subhāṣita', 5)
+on conflict (id) do update set label = excluded.label, mark = excluded.mark, feed_label = excluded.feed_label, sort_order = excluded.sort_order;
+
+insert into public.goals (per_day, label, description, sort_order) values
+  (3, 'Gentle', '3 verses a day', 0),
+  (7, 'Steady', '7 verses a day', 1),
+  (15, 'Devoted', '15 verses a day', 2)
+on conflict (per_day) do update set label = excluded.label, description = excluded.description, sort_order = excluded.sort_order;
 
 insert into public.moods (id, sanskrit, label, color, sort_order) values
   ('cinta', 'चिन्ता', 'Anxious', '#dbeafe', 0),
