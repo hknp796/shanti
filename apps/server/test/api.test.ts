@@ -1,11 +1,18 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { createDb } from '../src/db/client.js';
+import { sql } from 'drizzle-orm';
+import { createDb, type DB } from '../src/db/client.js';
 import { createApp } from '../src/app.js';
 import { computeStreak, addDays } from '../src/lib/dates.js';
 
+// One in-memory Postgres (PGlite) for the file, with migrations and content applied once.
+// Each test starts with no users: deleting users cascades to all their data.
+let db: DB;
+let close: () => Promise<void>;
 let app: ReturnType<typeof createApp>;
-beforeEach(() => { app = createApp(createDb(':memory:')); });
+beforeAll(async () => { ({ db, close } = await createDb(':memory:')); app = createApp(db); });
+beforeEach(async () => { await db.execute(sql`truncate table users cascade`); });
+afterAll(async () => { await close(); });
 
 const guest = async () => {
   const agent = request.agent(app);
@@ -20,9 +27,18 @@ describe('content', () => {
     expect(meta.body.moods.length).toBe(6);
     expect(meta.body.plus.priceInr).toBe(499);
     const all = await request(app).get('/api/verses');
-    expect(all.body.verses.length).toBe(23);
+    expect(all.body.verses.length).toBe(709); // 23 hand-written + 695 imported Gītā verses − 9 ids in both
     const gita = await request(app).get('/api/verses?category=gita');
     expect(gita.body.verses.every((v: { category: string }) => v.category === 'gita')).toBe(true);
+  });
+
+  it('serves the imported Gītā, with hand-written verses taking precedence', async () => {
+    const imported = await request(app).get('/api/verses/g1_1');
+    expect(imported.body.verse).toMatchObject({ category: 'gita', source: 'Bhagavad Gītā 1.1', words: null });
+    expect(imported.body.verse.sanskrit).toContain('धर्मक्षेत्रे कुरुक्षेत्रे');
+    const curated = await request(app).get('/api/verses/g2_47');
+    expect(curated.body.verse.english).toMatch(/^Your right is to the work alone/);
+    expect(curated.body.verse.moods).toEqual(['cinta', 'moha']);
   });
 
   it('searches ignoring diacritics and in Devanagari', async () => {
@@ -83,6 +99,43 @@ describe('practice', () => {
     expect(feed.body.verses[0].moods).toContain('soka');
     const upa = await agent.get('/api/feed?filter=upa');
     expect(upa.body.verses.every((v: { category: string }) => v.category === 'upa')).toBe(true);
+  });
+
+  it('pages the feed without repeats or gaps, even as verses are read mid-scroll', async () => {
+    const agent = await guest();
+    const whole = (await agent.get('/api/feed')).body;
+    expect(whole.nextCursor).toBeNull();
+    const ids: string[] = whole.verses.map((v: { id: string }) => v.id);
+    expect(ids.length).toBe(709 - 47); // Gītā chapter 1 (47 verses) is left out of "For you"
+    expect(ids.some((id) => id.startsWith('g1_'))).toBe(false);
+
+    const paged: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res = await agent.get('/api/feed').query({ limit: 50, ...(cursor ? { cursor } : {}) });
+      expect(res.status).toBe(200);
+      const page = res.body.verses.map((v: { id: string }) => v.id);
+      paged.push(...page);
+      // Reading verses that come later must not reshuffle the rest of this scroll.
+      if (paged.length === 50) for (const id of ids.slice(60, 63)) await agent.post('/api/me/views').send({ verseId: id });
+      cursor = res.body.nextCursor;
+    } while (cursor);
+    expect(paged).toEqual(ids);
+  });
+
+  it('mixes categories in "For you" and keeps the Gītā tab in book order', async () => {
+    const agent = await guest();
+    await agent.patch('/api/me/profile').send({ mood: 'any' });
+    const first = (await agent.get('/api/feed').query({ limit: 6 })).body.verses;
+    expect(new Set(first.map((v: { category: string }) => v.category)).size).toBe(6);
+
+    const gita = (await agent.get('/api/feed').query({ filter: 'gita' })).body.verses.map((v: { id: string }) => v.id);
+    expect(gita.slice(0, 3)).toEqual(['g1_1', 'g1_2', 'g1_3']);
+    expect(gita.at(-1)).toBe('g18_78');
+    expect(gita.indexOf('g2_47')).toBe(gita.indexOf('g2_46') + 1); // hand-written verses sit in their place
+
+    await agent.get('/api/feed').query({ cursor: 'not-a-cursor' }).expect(400);
+    await agent.get('/api/feed').query({ limit: 0 }).expect(400);
   });
 
   it('tracks views, japa, sandhya and streak', async () => {

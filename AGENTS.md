@@ -12,9 +12,10 @@ npm workspaces monorepo, TypeScript everywhere, ES modules, Node 20+ (CI runs 22
 apps/server/      Express 5 API  (@shanti/server)
   src/app.ts        createApp(db): middleware, routes, serves the built web app in production
   src/config.ts     env vars, validated with Zod (exits on bad config)
-  src/db/           schema.ts (Drizzle), client.ts (open, migrate and seed on boot), seed.ts
+  src/db/           schema.ts (Drizzle, Postgres), client.ts (open, migrate and seed on boot), seed.ts
   src/lib/          auth.ts (session, requireUser, hasPlus), http.ts (HttpError, parse, errorHandler),
-                    dates.ts (timezone-aware days, streaks), serialize.ts (DB rows to API shapes)
+                    dates.ts (timezone-aware days, streaks), serialize.ts (DB rows to API shapes),
+                    feed.ts (feed order and paging cursor), verses.ts (in-memory verse cache)
   src/routes/       auth, content (meta/verses/feed), me, journeys, billing
   drizzle/          generated SQL migrations (committed)
   test/api.test.ts  Vitest + Supertest against an in-memory DB
@@ -41,7 +42,7 @@ npm run db:generate  # after editing schema.ts: writes a new migration in apps/s
 
 Before you call a change done, run `npm run typecheck && npm test`. CI (`.github/workflows/ci.yml`) runs typecheck, test and build on every push and PR.
 
-The dev SQLite file is `apps/server/data/shanti.db` (gitignored). Deleting it gives you a fresh database on the next start.
+The database is Postgres: Supabase in production, PGlite (Postgres compiled to WebAssembly, no install) in development and tests. With no `DATABASE_URL`, dev data lives in `apps/server/data/pglite` (gitignored); delete that folder for a fresh database. Tests use an in-memory PGlite per test file and truncate `users` (which cascades) before each test.
 
 ## Conventions
 
@@ -52,15 +53,19 @@ The dev SQLite file is `apps/server/data/shanti.db` (gitignored). Deleting it gi
 - Use `requireUser` for routes that need a session. `req.user` is the full `UserRow`. Always return users through `toUser()` and never send `passwordHash`.
 - Check Plus access with `hasPlus(user)`. It reads `plan` and `plusUntil`.
 - "Today", streaks and daily counts use the client's timezone from the `x-timezone` header (`req.tz`, default `Asia/Kolkata`). Use `localDay(req.tz)` and never `new Date().toISOString()` for a calendar day.
-- better-sqlite3 is synchronous: use `.get()`, `.all()` and `.run()` with no `await`. Use `db.transaction()` for multi-step writes.
+- Every query is async: `await` it. For one row use `first(query)` from `db/client.ts`; to get written rows back use `.returning()` (don't re-select); multi-step writes go in `await db.transaction(async (tx) => …)`.
+- Verses are read once per process and kept in memory (`verseStore(db)` in `lib/verses.ts`). Use it instead of querying the `verses` table; it is what keeps the feed fast against a remote database.
 - State-changing `/api` requests with a body must be `application/json` (basic CSRF defence in `app.ts`).
 
 **Database**
 - Edit `apps/server/src/db/schema.ts`, run `npm run db:generate`, and commit the generated SQL and meta files. Never hand-edit an existing migration. Migrations run automatically on boot.
-- Use only portable column types (text, integer, timestamps as `timestamp_ms`, JSON in text) so that a later move to Postgres stays a dialect swap.
+- Postgres types: `timestamp` with time zone (`mode: 'date'`), `jsonb`, `boolean`.
+- Every table must call `.enableRLS()`. Supabase exposes the public schema through its Data API to anyone with the anon key; RLS with no policies hides the tables from it, while the server (the owner) is unaffected.
+- If `db:generate` fails with "Please install latest version of drizzle-orm", npm has nested `drizzle-orm` under `apps/server/node_modules` where the root `drizzle-kit` can't see it. Installing and then uninstalling `drizzle-orm` at the root re-hoists it.
 
 **Content**
 - Verses and journeys live in `packages/shared/src/content.ts` and are upserted into the DB on every start (`seed.ts`). To add or change content, edit that file and restart. Don't write content migrations.
+- The full Bhagavad Gītā is imported from the public vedicscriptures API by `npm run content:import-gita` (`apps/server/scripts/import-gita.ts`) into `packages/shared/src/gita.generated.ts`, which is committed. Never edit the generated file; change the script and re-run it. The app never calls the API at runtime. Hand-written verses in `content.ts` with the same id (`g{chapter}_{verse}`) take precedence, so to improve an imported verse, add it to `content.ts`.
 - Verse ids are stable keys referenced by user data (saved, views, reflections). Never rename or reuse an id.
 - The Sanskrit is traditional and the English renderings are the app's own. Don't invent or "correct" Sanskrit text, transliteration or glosses. Flag uncertain content for review by a Sanskrit scholar instead.
 - Search is accent-insensitive (`norm()` in `routes/content.ts` strips combining marks), so `karmany` finds `karmaṇy…` and `असतो` finds Devanagari. Keep both working; there are tests.
@@ -90,11 +95,13 @@ The plan is a React Native / Expo app in `apps/mobile` that reuses `@shanti/shar
 
 - `JWT_SECRET` (32+ characters) is required in production. Dev uses a built-in default. Changing it signs everyone out, guests included, and guests then can't recover their data.
 - Logout only clears the cookie. JWTs are valid for 365 days and can't be revoked yet.
-- SQLite means one server instance with a persistent disk (Docker volume at `/data`). Serverless hosts (Vercel or Netlify functions) won't work for the API.
+- The API keeps no state on disk, so it can run as several instances. Two things are still per instance: the auth rate limiter (in memory) and the verse cache (fine: content only changes on restart).
+- Supabase: use the Session pooler connection string (IPv4). The free plan pauses a project after a week with no activity and keeps no backups.
+- Migrations and the content seed run on every start. Starting several instances at the same moment may race on a new migration; deploy one instance first when a release adds one.
 - In production the API serves the built web app from `WEB_DIST`. If the web app is hosted separately, set `VITE_API_URL` at web build time and `CORS_ORIGIN` on the API.
 - Cookies are `Secure` in production, so production needs HTTPS.
 - The trial (`POST /billing/trial`) really unlocks Plus, but no payment collection exists yet.
 
 ## Roadmap (from README)
 
-Payments (Razorpay), the full Gītā with glosses, recorded chanting audio instead of browser speech, sunrise/sunset times from location, a PWA service worker, password reset and email verification, a Postgres option for multi-instance hosting, and the native mobile app.
+Payments (Razorpay), word-by-word glosses for the full Gītā, recorded chanting audio instead of browser speech, sunrise/sunset times from location, a PWA service worker, password reset and email verification, database backups, and the native mobile app.

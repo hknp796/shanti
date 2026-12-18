@@ -1,4 +1,19 @@
+# Self-hosting with a local Postgres. To use Supabase instead, set DATABASE_URL in .env
+# (the db service then just sits idle; delete it if you like).
 services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: shanti
+      POSTGRES_DB: shanti
+    volumes:
+      - shanti-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
   shanti:
     build: .
     ports:
@@ -6,9 +21,12 @@ services:
     environment:
       # Set this in a .env file next to docker-compose.yml: JWT_SECRET=$(openssl rand -hex 32)
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-    volumes:
-      - shanti-data:/data
+      DATABASE_URL: ${DATABASE_URL:-postgres://postgres:shanti@db:5432/shanti?sslmode=disable}
+      DATABASE_CA_CERT: ${DATABASE_CA_CERT:-}
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
-  shanti-data:
+  shanti-pg:

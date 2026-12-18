@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Verse } from '@shanti/shared';
 import { api } from '../api';
 import { useStore } from '../store';
@@ -6,24 +6,56 @@ import { Icon } from '../icons';
 import { isEvening, sandhyaSlotNow } from '../lib/time';
 import { MeaningSheet, ReflectSheet, SandhyaSheet, ShareSheet } from './Sheets';
 
+/** Verses fetched per page. The next page loads when the reader is about three cards from the end. */
+const PAGE_SIZE = 10;
+
 export function Feed() {
   const { user, meta, feedKey, updateProfile, toast, focusVerse, clearFocus, summary, openSheet, refreshSummary } = useStore();
   const p = user.profile;
   const [verses, setVerses] = useState<Verse[] | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [limitOff, setLimitOff] = useState(false);
   const feedRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
+  // Bumped on every fresh load, so a page that arrives after the filter or mood changed is dropped.
+  const generation = useRef(0);
+  const loading = useRef(false);
 
   useEffect(() => {
-    let live = true;
-    api.feed(p.filter).then((r) => { if (live) { setVerses(r.verses); feedRef.current?.scrollTo({ top: 0 }); } }).catch((e) => toast(e.message));
-    return () => { live = false; };
+    const gen = ++generation.current;
+    loading.current = true;
+    api.feed(p.filter, PAGE_SIZE)
+      .then((r) => { if (gen === generation.current) { setVerses(r.verses); setNextCursor(r.nextCursor); feedRef.current?.scrollTo({ top: 0 }); } })
+      .catch((e) => toast(e.message))
+      .finally(() => { if (gen === generation.current) loading.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedKey]);
 
+  const loadMore = useCallback(() => {
+    if (!nextCursor || loading.current) return;
+    const gen = generation.current;
+    loading.current = true;
+    api.feed(p.filter, PAGE_SIZE, nextCursor)
+      .then((r) => {
+        if (gen !== generation.current) return;
+        setVerses((vs) => { const have = new Set(vs?.map((v) => v.id)); return [...(vs ?? []), ...r.verses.filter((v) => !have.has(v.id))]; });
+        setNextCursor(r.nextCursor);
+      })
+      .catch((e) => toast(e.message))
+      .finally(() => { if (gen === generation.current) loading.current = false; });
+  }, [nextCursor, p.filter, toast]);
+
+  // A verse opened from Saved or Search: scroll to it, or fetch it and show it first if it isn't loaded.
   useEffect(() => {
     if (!focusVerse || !verses) return;
-    feedRef.current?.querySelector(`[data-id="${CSS.escape(focusVerse)}"]`)?.scrollIntoView();
-    clearFocus();
+    const card = feedRef.current?.querySelector(`[data-id="${CSS.escape(focusVerse)}"]`);
+    if (card) { card.scrollIntoView(); clearFocus(); return; }
+    let live = true;
+    api.verse(focusVerse)
+      .then((r) => { if (live) setVerses((vs) => [r.verse, ...(vs ?? []).filter((v) => v.id !== r.verse.id)]); })
+      .catch((e) => { toast(e.message); clearFocus(); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusVerse, verses, clearFocus]);
 
   // A verse counts as read once 60% of its card has been on screen.
@@ -40,9 +72,21 @@ export function Feed() {
     return () => io.disconnect();
   }, [verses]);
 
+  const limit = limitOff ? 0 : p.dailyLimit;
+  // Stop fetching once today's limit is on screen; "Keep reading" lifts it.
+  const wantMore = verses !== null && nextCursor !== null && (!limit || verses.length < limit);
+
+  // Load the next page when the end of the feed is about three cards away.
+  useEffect(() => {
+    const root = feedRef.current, end = moreRef.current;
+    if (!root || !end) return;
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) loadMore(); }, { root, rootMargin: '0px 0px 300% 0px' });
+    io.observe(end);
+    return () => io.disconnect();
+  }, [loadMore, verses, wantMore]);
+
   const items = useMemo(() => {
     if (!verses) return [];
-    const limit = limitOff ? 0 : p.dailyLimit;
     const list = limit ? verses.slice(0, limit) : verses;
     const out: { key: string; node: JSX.Element }[] = [];
     list.forEach((v, i) => {
@@ -53,9 +97,9 @@ export function Feed() {
         if (k === 5 && p.sandhyaAsk) out.push({ key: 'check', node: <CheckCard key="check" /> });
       }
     });
-    if (limit) out.push({ key: 'end', node: <EndCard key="end" limit={limit} onKeepReading={() => setLimitOff(true)} /> });
+    if (limit && (verses.length >= limit || nextCursor === null)) out.push({ key: 'end', node: <EndCard key="end" limit={limit} onKeepReading={() => setLimitOff(true)} /> });
     return out;
-  }, [verses, p.dailyLimit, p.filter, p.sandhyaAsk, limitOff]);
+  }, [verses, nextCursor, limit, p.filter, p.sandhyaAsk]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -85,6 +129,7 @@ export function Feed() {
       </div>
       <div id="feed" ref={feedRef} aria-label="Verse feed" style={{ ['--sa' as string]: `${p.sanskritSize}px` }}>
         {verses === null ? <section className="card c-gita special" data-mark="ॐ"><div className="cin"><p>Loading…</p></div></section> : items.map((x) => x.node)}
+        {wantMore && <div ref={moreRef} className="feed-more" aria-hidden="true" />}
       </div>
     </section>
   );

@@ -91,4 +91,13 @@ export interface Meta {
   plus: { priceInr: number; trialDays: number; features: string[] };
 }
 
+/** GET /api/feed */
+export interface FeedResponse {
+  filter: string;
+  verses: Verse[];
+  dailyLimit: number;
+  /** Send back as `cursor` for the next page. null on the last page, or when no `limit` was sent. */
+  nextCursor: string | null;
+}
+
 export interface ApiError { error: string; details?: unknown }

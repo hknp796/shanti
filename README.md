@@ -8,7 +8,7 @@ This repository turns the original clickable prototype into a complete full-stac
 
 | Area | What it does |
 | --- | --- |
-| **Verse feed** | Vertical, snap-scrolling cards. "For you" puts verses for your mood first, then ones you haven't read. Filter by Gītā, Upaniṣad, Mantras, Stotras, Names, Subhāṣita. Keyboard ↑/↓ on desktop. |
+| **Verse feed** | Vertical, snap-scrolling cards, loaded 10 at a time as you scroll. "For you" puts unread verses for your mood first, then other unread verses, mixing categories in an order that changes daily. Filter by Gītā, Upaniṣad, Mantras, Stotras, Names, Subhāṣita. Keyboard ↑/↓ on desktop. |
 | **On every verse** | Listen (Sanskrit then English, via the browser's speech engine), Save (or double-tap, with an ॐ burst), Reflect, Word-by-word meaning, Share (native share sheet or copy). |
 | **Japa** | A 108-bead counter card in the feed for your chosen iṣṭa devatā's mantra. Taps are batched to the server; mālās are tracked. |
 | **Sandhyā** | Sunrise / sunset check-in card and a daily prātaḥ · madhyāhna · sāyam tracker. |
@@ -26,9 +26,9 @@ Light and dark themes follow the system setting.
 
 - **Web:** React 18, TypeScript, Vite. Styles carried over from the prototype as plain CSS.
 - **API:** Node 20+, Express 5, TypeScript, Zod validation, Helmet, rate limiting on auth.
-- **Database:** SQLite via better-sqlite3 and Drizzle ORM, with versioned SQL migrations.
+- **Database:** Postgres (Supabase in production) via Drizzle ORM and node-postgres, with versioned SQL migrations. Development and tests use PGlite, an embedded Postgres, so no database server is needed locally.
 - **Auth:** bcrypt password hashes, JWT in an httpOnly, SameSite=Lax cookie (a Bearer header also works for future native clients).
-- **Tests:** Vitest + Supertest against an in-memory database.
+- **Tests:** Vitest + Supertest against an in-memory Postgres (PGlite).
 - **Ops:** Dockerfile, docker-compose, GitHub Actions CI.
 
 ## Project layout
@@ -64,7 +64,7 @@ cp .env.example .env        # optional in development
 npm run dev                 # API on :4000, web on :5173 (proxies /api)
 ```
 
-Open http://localhost:5173. The SQLite database is created at `apps/server/data/shanti.db` on first start, migrations run, and the built-in verses and journeys are loaded automatically.
+Open http://localhost:5173. With no `DATABASE_URL`, a local Postgres (PGlite) is created at `apps/server/data/pglite` on first start, migrations run, and the built-in verses and journeys are loaded automatically. To develop against Supabase instead, put its connection string in `.env`.
 
 ### Scripts
 
@@ -80,18 +80,26 @@ Open http://localhost:5173. The SQLite database is created at `apps/server/data/
 
 ### Environment
 
-See [`.env.example`](.env.example). In production `JWT_SECRET` is required (32+ characters). `DATABASE_URL` should point at a persistent disk.
+See [`.env.example`](.env.example). In production `JWT_SECRET` (32+ characters) and `DATABASE_URL` (a `postgres://` URL) are required.
 
 ## Deploying
 
-**Docker (single container, API + web):**
+**Database (Supabase):**
+
+1. Create a Supabase project. Choose the region closest to where the API runs (e.g. Mumbai for an Indian audience): every signed-in request reads the user from the database.
+2. Project → **Connect** → copy the **Session pooler** connection string (it works over IPv4; the direct connection is IPv6-only) and fill in the database password.
+3. Set it as `DATABASE_URL` on the API. Tables are created by migrations on the first start. Every table has row level security enabled with no policies, so Supabase's public Data API can't read them; only the API server, connecting as the owner, can.
+4. Optional: set `DATABASE_CA_CERT` to Supabase's SSL certificate (Database settings → SSL configuration) so the connection verifies the server, not just encrypts.
+5. Supabase's free plan has no backups. Schedule a nightly `pg_dump` (e.g. a GitHub Action) before you have real users.
+
+**API + web (one container):** the Dockerfile builds both. Any container host works (Railway, Render, Fly.io, a VPS); no disk is needed, since the data is in Postgres. Set `JWT_SECRET` and `DATABASE_URL`, and put it behind HTTPS: cookies are marked `Secure` in production.
+
+**Self-hosting with Docker Compose** (a local Postgres included):
 
 ```bash
 echo "JWT_SECRET=$(openssl rand -hex 32)" > .env
-docker compose up -d --build     # http://localhost:4000, data in the shanti-data volume
+docker compose up -d --build     # http://localhost:4000, data in the shanti-pg volume
 ```
-
-Any host that runs a container with a persistent volume works (Fly.io, Railway, Render, a VPS). Put it behind HTTPS: cookies are marked `Secure` in production.
 
 If you'd rather host the web app on a CDN (Vercel, Netlify, Cloudflare Pages), build `apps/web` with `VITE_API_URL=https://api.your-domain` and set `CORS_ORIGIN` on the API to the web origin.
 
@@ -110,7 +118,7 @@ All endpoints are under `/api`, take and return JSON, and read the user's timezo
 | GET | `/meta` | – | Categories, filters, moods, deities, goals, Plus pricing |
 | GET | `/verses?category=&mood=&q=` | – | Browse and search |
 | GET | `/verses/:id` | – | One verse |
-| GET | `/feed?filter=` | optional | Personalised, ordered feed |
+| GET | `/feed?filter=&limit=&cursor=` | optional | Personalised, ordered feed. With `limit` (1–50) it pages: send the response's `nextCursor` back as `cursor` until it is `null`. Without `limit`, the whole feed in one response. |
 | PATCH | `/me/profile` | user | Name, mood, deity, goal, display settings, onboarding |
 | GET | `/me/summary` | user | Streak, week, counts, japa, today's sandhyā, saved ids |
 | POST | `/me/views` | user | `{verseId}` marks a verse as read |
@@ -142,5 +150,5 @@ The English renderings are plain translations written for this app; the Sanskrit
 - **Audio:** recorded chanting by real reciters, cached for offline use, instead of browser speech.
 - **Sandhyā times:** exact sunrise and sunset from the user's location, plus optional web push reminders.
 - **PWA:** a service worker for offline reading and "Add to Home Screen".
-- **Postgres:** for multi-instance hosting, switch Drizzle to `drizzle-orm/node-postgres` and regenerate migrations; the schema uses only portable types.
+- **Backups:** a scheduled `pg_dump` of the Supabase database (the free plan has none).
 - **Password reset** and email verification once an email provider is chosen.

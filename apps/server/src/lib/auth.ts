@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { eq } from 'drizzle-orm';
 import { config, isProd } from '../config.js';
-import type { DB } from '../db/client.js';
+import { first, type DB } from '../db/client.js';
 import { users, type UserRow } from '../db/schema.js';
 import { HttpError } from './http.js';
 import { safeTimezone } from './dates.js';
@@ -28,16 +28,18 @@ export function clearSession(res: Response) {
 
 /** Reads the session cookie (or a Bearer token, for native clients) and attaches req.user. */
 export function sessionMiddleware(db: DB) {
-  return (req: Request, _res: Response, next: NextFunction) => {
+  return async (req: Request, _res: Response, next: NextFunction) => {
     req.tz = safeTimezone(req.get('x-timezone'));
     const header = req.get('authorization');
     const token = req.cookies?.[COOKIE] ?? (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
+    let userId: string | undefined;
     if (token) {
       try {
-        const { sub } = jwt.verify(token, config.JWT_SECRET) as { sub: string };
-        req.user = db.select().from(users).where(eq(users.id, sub)).get();
+        userId = (jwt.verify(token, config.JWT_SECRET) as { sub: string }).sub;
       } catch { /* invalid or expired token: treat as signed out */ }
     }
+    // A database error here propagates (Express 5 forwards it) rather than silently signing the user out.
+    if (userId) req.user = await first(db.select().from(users).where(eq(users.id, userId)));
     next();
   };
 }

@@ -1,4 +1,4 @@
-import type { JourneyWithProgress, Meta, Profile, Reflection, SandhyaSlot, Summary, User, Verse } from '@shanti/shared';
+import type { FeedResponse, JourneyWithProgress, Meta, Profile, Reflection, SandhyaSlot, Summary, User, Verse } from '@shanti/shared';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -28,7 +28,9 @@ export const api = {
   logout: () => call<void>('POST', '/auth/logout'),
 
   meta: () => call<Meta>('GET', '/meta'),
-  feed: (filter: string) => call<{ verses: Verse[]; dailyLimit: number }>('GET', `/feed?filter=${encodeURIComponent(filter)}`),
+  /** One page of the feed. Pass the previous page's `nextCursor` to continue. */
+  feed: (filter: string, limit: number, cursor?: string | null) =>
+    call<FeedResponse>('GET', `/feed?${new URLSearchParams({ filter, limit: String(limit), ...(cursor ? { cursor } : {}) })}`),
   search: (q: string) => call<{ verses: Verse[] }>('GET', `/verses?q=${encodeURIComponent(q)}`),
   verse: (id: string) => call<{ verse: Verse }>('GET', `/verses/${encodeURIComponent(id)}`),
 

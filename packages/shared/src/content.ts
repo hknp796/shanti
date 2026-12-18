@@ -1,6 +1,7 @@
 // Seed content for Shānti. Ported from the original clickable prototype.
 // English renderings are plain translations written for this app; Sanskrit texts are traditional.
 import type { Category, Deity, Goal, Journey, Mood, Verse } from './types.js';
+import { GITA_IMPORTED } from './gita.generated.js';
 
 interface RawVerse { id: string; c: string; sa: string; tr: string; en: string; src: string; m: string[]; note: string; w?: [string, string][]; name?: number }
 interface RawJourney { id: string; t: string; d: string; ic: string; bg: string; plus?: number; days: string[] }
@@ -50,7 +51,7 @@ export const FILTERS = RAW_FILTERS.map(([id, label]) => ({ id, label }));
 export const MOODS: Mood[] = RAW_MOODS.map(([id, sanskrit, label, color]) => ({ id, sanskrit, label, color }));
 export const DEITIES: Deity[] = RAW_DEITY.map(([id, sanskrit, label, mantra, mantraTranslit]) => ({ id, sanskrit, label, mantra, mantraTranslit }));
 export const GOALS: Goal[] = RAW_GOALS.map(([perDay, label, description]) => ({ perDay, label, description }));
-export const VERSES: Verse[] = RAW_VERSES.map((v) => ({
+const CURATED_VERSES: Verse[] = RAW_VERSES.map((v) => ({
   id: v.id,
   category: v.c,
   sanskrit: v.sa,
@@ -62,6 +63,12 @@ export const VERSES: Verse[] = RAW_VERSES.map((v) => ({
   words: v.w ?? null,
   isName: !!v.name,
 }));
+const curatedIds = new Set(CURATED_VERSES.map((v) => v.id));
+/**
+ * Hand-written verses first, then the full Gītā imported by apps/server/scripts/import-gita.ts.
+ * Where both have the same id (e.g. g2_47), the hand-written verse wins.
+ */
+export const VERSES: Verse[] = [...CURATED_VERSES, ...GITA_IMPORTED.filter((v) => !curatedIds.has(v.id))];
 export const JOURNEYS: Journey[] = RAW_JOURNEYS.map((j) => ({
   id: j.id,
   title: j.t,

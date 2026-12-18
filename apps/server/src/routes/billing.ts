@@ -20,20 +20,20 @@ export function billingRoutes(db: DB) {
     res.json({ plan: hasPlus(u) ? 'plus' : 'free', plusUntil: u.plusUntil?.toISOString() ?? null, trialAvailable: !u.trialUsedAt, priceInr: config.PLUS_PRICE_INR });
   });
 
-  r.post('/trial', (req, res) => {
+  r.post('/trial', async (req, res) => {
     const u = req.user!;
     if (u.isGuest) throw new HttpError(403, 'Create an account to start your free trial');
     if (u.trialUsedAt) throw new HttpError(409, 'Your free trial has already been used');
     const now = new Date();
     const plusUntil = new Date(now.getTime() + config.PLUS_TRIAL_DAYS * 86_400_000);
-    db.update(users).set({ plan: 'plus', plusUntil, trialUsedAt: now }).where(eq(users.id, u.id)).run();
-    res.json({ user: toUser(db.select().from(users).where(eq(users.id, u.id)).get()!) });
+    const [user] = await db.update(users).set({ plan: 'plus', plusUntil, trialUsedAt: now }).where(eq(users.id, u.id)).returning();
+    res.json({ user: toUser(user!) });
   });
 
-  r.post('/cancel', (req, res) => {
+  r.post('/cancel', async (req, res) => {
     const u = req.user!;
-    db.update(users).set({ plan: 'free', plusUntil: null }).where(eq(users.id, u.id)).run();
-    res.json({ user: toUser(db.select().from(users).where(eq(users.id, u.id)).get()!) });
+    const [user] = await db.update(users).set({ plan: 'free', plusUntil: null }).where(eq(users.id, u.id)).returning();
+    res.json({ user: toUser(user!) });
   });
 
   return r;

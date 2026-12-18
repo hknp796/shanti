@@ -92,12 +92,12 @@ export function StoreProvider({ initialUser, meta, children }: { initialUser: Us
 
   const closeSheet = useCallback(() => setSheet(null), []);
   const setTab = useCallback((t: Tab) => { setTabState(t); if (t !== 'home') window.speechSynthesis?.cancel(); }, []);
+  // The feed shows the verse first (fetching it if it isn't loaded), whatever the filter, then carries on.
   const openVerse = useCallback((id: string) => {
     setSheet(null);
     setFocusVerse(id);
-    if (user.profile.filter !== 'foryou') updateProfile({ filter: 'foryou' });
     setTabState('home');
-  }, [user.profile.filter, updateProfile]);
+  }, []);
 
   const value = useMemo<Store>(() => ({
     user, meta, summary, saved, tab, setTab, feedKey, updateProfile, setUser, refreshSummary, toggleSave, addJapa, toast,
