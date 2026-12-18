@@ -17,7 +17,7 @@
     "supabase:reset": "supabase db reset",
     "supabase:test": "supabase test db && npm run test:supabase -w @shanti/web",
     "supabase:types": "supabase gen types typescript --local --schema public > apps/web/src/backend/database.types.ts",
-    "supabase:deploy": "supabase db push --include-seed && supabase functions deploy billing"
+    "supabase:deploy": "supabase db push --remote --include-seed && supabase functions deploy billing"
   },
   "devDependencies": {
     "supabase": "^3.7.0",
