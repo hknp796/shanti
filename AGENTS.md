@@ -63,6 +63,13 @@ The database is Postgres: Supabase in production, PGlite (Postgres compiled to W
 - Every table must call `.enableRLS()`. Supabase exposes the public schema through its Data API to anyone with the anon key; RLS with no policies hides the tables from it, while the server (the owner) is unaffected.
 - If `db:generate` fails with "Please install latest version of drizzle-orm", npm has nested `drizzle-orm` under `apps/server/node_modules` where the root `drizzle-kit` can't see it. Installing and then uninstalling `drizzle-orm` at the root re-hoists it.
 
+**Supabase (`supabase/`)**
+- `npm run supabase:start` runs the local stack in Docker (Studio at http://localhost:54323); `npm run supabase:reset` re-applies migrations and `seed.sql`; `npm run supabase:test` runs the pgTAP tests in `supabase/tests/`.
+- New schema change: add a migration in `supabase/migrations/` (`npx supabase migration new <name>`). Never edit one that has been applied to production.
+- Access is explicit. Default privileges give anon/authenticated nothing on new tables and functions in `public`, so every table needs RLS enabled, policies using `(select auth.uid())`, and `grant`s for exactly the columns clients may write. Internal helpers go in the `private` schema, which the API does not expose.
+- Add a test in `supabase/tests/database/` for every access rule: both what a role can do and what it must not.
+- Content reaches the database through `supabase/seed.sql`, generated from `packages/shared` by `npm run content:sql`. Regenerate and commit it after changing content. It must be applied before the first sign-up (profiles default to mood `cinta` and deity `shiva`).
+
 **Content**
 - Verses and journeys live in `packages/shared/src/content.ts` and are upserted into the DB on every start (`seed.ts`). To add or change content, edit that file and restart. Don't write content migrations.
 - The full Bhagavad Gītā is imported from the public vedicscriptures API by `npm run content:import-gita` (`apps/server/scripts/import-gita.ts`) into `packages/shared/src/gita.generated.ts`, which is committed. Never edit the generated file; change the script and re-run it. The app never calls the API at runtime. Hand-written verses in `content.ts` with the same id (`g{chapter}_{verse}`) take precedence, so to improve an imported verse, add it to `content.ts`.
@@ -86,10 +93,19 @@ The plan is a React Native / Expo app in `apps/mobile` that reuses `@shanti/shar
 - **The API is the product boundary.** Put business rules (feed ordering, streaks, gating, limits) on the server, not in React components, so web and mobile behave the same.
 - **Change the API in backward-compatible ways.** Installed mobile apps can't be force-updated, so add fields rather than renaming or removing them, and make new request fields optional. If a breaking change is unavoidable, add a new route.
 - **Keep `@shanti/shared` platform-neutral.** No DOM, `window`, CSS or React imports in it. (`Category.cssClass` is a web-only leftover. Don't add more like it.)
-- **How Supabase is used (decided):** the Express API stays the backend, the only way clients reach data and the home of all business rules. Supabase is the database today. Adopt more of it only where it clearly helps, without moving business rules out of the server:
-  - **Supabase Auth**, when password reset, email verification or Google/Apple sign-in are added (likely before the mobile app). Clients sign in with Supabase; `sessionMiddleware` verifies the Supabase JWT and maps it to the `users` row. Guests map to Supabase anonymous users, so guest data still carries over on upgrade. This also solves the native-token point below.
-  - **Supabase Storage**, for recorded chanting audio.
-  - Not the Data API (clients querying tables directly), RLS policies as access control, or Edge Functions for business logic. Tables keep RLS on with no policies.
+- **Backend: Supabase only (decided 2026-12-18; replaces the earlier "keep the Express server" decision).** Clients talk to Supabase directly; `apps/server` is being retired in phases:
+  1. Schema, access rules and content in `supabase/` (done).
+  2. Login with Supabase Auth; guests are anonymous users, upgraded by linking an email or Google/Apple.
+  3. Feed, views, streaks, japa and summary as Postgres functions.
+  4. Journeys, Plus and the trial as Postgres functions; payment webhooks in one Edge Function.
+  5. Delete `apps/server`, host the web app as a static site, update the docs.
+  Until phase 5 the Express server still serves the web app; don't add features to it.
+- **Rules for the Supabase backend:**
+  - Clients may read their own rows and write directly only where nothing valuable is at stake (profile settings, saved verses, reflections), and only the columns granted in the migration. Every write that affects streaks, counts, Plus or payments goes through a Postgres function.
+  - All SQL (tables, policies, grants, functions) lives in `supabase/migrations/`, reviewed like code. Never change the schema in the dashboard.
+  - Business rules stay in one place: Postgres functions, not React components, so web and mobile behave the same.
+  - Keep the function names in `apps/web/src/api.ts` (`api.feed()`, `api.save()` …) and implement them with `supabase-js`, so components don't change and the mobile app can reuse the client.
+  - Supabase Storage is for the planned chanting audio.
 - **Auth for native clients:** `sessionMiddleware` already accepts `Authorization: Bearer <jwt>`, but `/auth/guest`, `/auth/register` and `/auth/login` only set the cookie and don't return the token. Before the mobile app ships, return the token in the response body for native clients (without breaking the cookie flow for the web).
 - **Browser-only features** in the web app need native equivalents later: `speechSynthesis` (Listen), `navigator.share`, `navigator.vibrate`, and `localStorage` (reflection drafts). Keep them in small, isolated spots rather than spreading them across components.
 - When the mobile app starts, move `apps/web/src/api.ts` into a shared package (e.g. `packages/api-client`) with injectable base URL and token storage, so both clients use one typed client.

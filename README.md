@@ -77,6 +77,10 @@ Open http://localhost:5173. With no `DATABASE_URL`, a local Postgres (PGlite) is
 | `npm start` | Runs the built API, which also serves the built web app when `WEB_DIST` is set |
 | `npm run db:generate` | After editing `schema.ts`, creates a new SQL migration |
 | `npm run db:migrate` | Applies migrations and content (also happens on every start) |
+| `npm run supabase:start` | Starts local Supabase in Docker (the backend the app is moving to) |
+| `npm run supabase:reset` | Re-applies `supabase/migrations` and the content in `supabase/seed.sql` |
+| `npm run supabase:test` | Runs the database access tests in `supabase/tests` |
+| `npm run content:sql` | Regenerates `supabase/seed.sql` from `packages/shared` after content changes |
 
 ### Environment
 

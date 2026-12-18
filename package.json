@@ -13,10 +13,17 @@
     "db:migrate": "npm run db:migrate -w @shanti/server",
     "db:seed": "npm run db:seed -w @shanti/server",
     "db:generate": "npm run db:generate -w @shanti/server",
-    "content:import-gita": "npm run content:import-gita -w @shanti/server --"
+    "content:import-gita": "npm run content:import-gita -w @shanti/server --",
+    "content:sql": "tsx scripts/build-content-sql.ts",
+    "supabase:start": "supabase start",
+    "supabase:stop": "supabase stop",
+    "supabase:reset": "supabase db reset",
+    "supabase:test": "supabase test db"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",
+    "supabase": "^3.7.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.0"
   },
   "engines": { "node": ">=20" }

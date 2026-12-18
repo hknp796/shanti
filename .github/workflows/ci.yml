@@ -18,3 +18,18 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  database:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The committed seed must match packages/shared (run `npm run content:sql` after content changes).
+      - run: npm run content:sql && git diff --exit-code supabase/seed.sql
+      # Postgres only: applies supabase/migrations and seed.sql, then runs the pgTAP tests.
+      - run: npx supabase db start
+      - run: npx supabase test db
